@@ -1,0 +1,36 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'dev.stormovar.calmpanel'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'dev.stormovar.calmpanel'
+        minSdk 33
+        targetSdk 35
+        versionCode 1
+        versionName '0.1.0'
+    }
+    signingConfigs {
+        // Fixed key committed to this private repo, so every build installs over the previous one.
+        fixed {
+            storeFile rootProject.file('signing/release.jks')
+            storePassword '7c1d0e4a9b2f43e58a6d1c0b9e7f2a31'
+            keyAlias 'calmpanel'
+            keyPassword '7c1d0e4a9b2f43e58a6d1c0b9e7f2a31'
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.fixed
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    compileOnly 'de.robv.android.xposed:api:82'
+}

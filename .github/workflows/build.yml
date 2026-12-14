@@ -1,0 +1,50 @@
+name: Build
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14.3'
+      - name: Build APK
+        run: gradle :app:assembleRelease
+      - name: Check APK contents
+        run: unzip -l app/build/outputs/apk/release/app-release.apk | grep -E 'xposed_init|classes|AndroidManifest'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: calm-quick-panel
+          path: app/build/outputs/apk/release/app-release.apk
+      - name: Publish to "latest" release (main branch only)
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk CalmQuickPanel.apk
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest CalmQuickPanel.apk \
+            --title "Latest build ($(git rev-parse --short HEAD))" \
+            --notes "Install CalmQuickPanel.apk, enable it in Vector for System UI, then restart System UI or reboot. Built from ${GITHUB_SHA}." \
+            --target "${GITHUB_SHA}" --prerelease
+      - name: Publish branch builds to the "test" pre-release
+        if: github.ref != 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk CalmQuickPanel-test.apk
+          gh release delete test --yes --cleanup-tag || true
+          gh release create test CalmQuickPanel-test.apk \
+            --title "Test build ($(git rev-parse --short HEAD), ${GITHUB_REF_NAME})" \
+            --notes "Branch build for testing. Built from ${GITHUB_SHA}." \
+            --target "${GITHUB_SHA}" --prerelease

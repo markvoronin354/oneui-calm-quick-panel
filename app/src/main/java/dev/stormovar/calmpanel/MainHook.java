@@ -1,0 +1,56 @@
+package dev.stormovar.calmpanel;
+
+import android.view.View;
+
+import de.robv.android.xposed.IXposedHookLoadPackage;
+import de.robv.android.xposed.XC_MethodHook;
+import de.robv.android.xposed.XposedBridge;
+import de.robv.android.xposed.XposedHelpers;
+import de.robv.android.xposed.callbacks.XC_LoadPackage;
+
+/** Entry point: only System UI's main process. */
+public class MainHook implements IXposedHookLoadPackage {
+
+    static final String TAG = "CalmPanel: ";
+
+    @Override
+    public void handleLoadPackage(final XC_LoadPackage.LoadPackageParam lpparam) {
+        if (!"com.android.systemui".equals(lpparam.packageName) || !"com.android.systemui".equals(lpparam.processName)) return;
+        if (!lpparam.isFirstApplication) return;
+        XposedBridge.log(TAG + "loaded into System UI");
+
+        XposedHelpers.findAndHookMethod(android.app.Application.class, "onCreate", new XC_MethodHook() {
+            @Override
+            protected void afterHookedMethod(MethodHookParam param) {
+                if (Bridge.context == null) Bridge.context = (android.app.Application) param.thisObject;
+            }
+        });
+
+        try {
+            ShadeSettle.install(lpparam.classLoader, lpparam.appInfo != null ? lpparam.appInfo.sourceDir : null);
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + "hooks failed: " + t);
+        }
+
+        // Debug only: per-frame view offsets in the shade window while it opens.
+        try {
+            Class<?> wmg = XposedHelpers.findClass("android.view.WindowManagerGlobal", lpparam.classLoader);
+            XposedBridge.hookAllMethods(wmg, "addView", new XC_MethodHook() {
+                @Override
+                protected void afterHookedMethod(MethodHookParam param) {
+                    try {
+                        if (param.getThrowable() != null || param.args.length < 2 || !(param.args[0] instanceof View)) return;
+                        Object lp = param.args[1];
+                        String title = lp instanceof android.view.WindowManager.LayoutParams
+                                ? String.valueOf(((android.view.WindowManager.LayoutParams) lp).getTitle()) : "";
+                        ShadeSettle.watchWindow((View) param.args[0], title);
+                    } catch (Throwable t) {
+                        XposedBridge.log(TAG + "addView hook: " + t);
+                    }
+                }
+            });
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + "could not hook addView: " + t);
+        }
+    }
+}

@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Calm Quick Panel</string>
+    <string name="xposed_description">The quick panel and notifications settle without the overshoot jiggle added in the latest One UI update.</string>
+</resources>
