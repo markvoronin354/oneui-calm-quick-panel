@@ -58,6 +58,9 @@ public class SettingsActivity extends Activity {
         content.addView(demo(), lp(-1, dp(260), 24));
         content.addView(masterCard(), lp(-1, -2, 12));
 
+        content.addView(sectionLabel("Status"));
+        content.addView(statusCard());
+
         content.addView(sectionLabel("Pull-down style"));
         content.addView(stylePreview(), lp(-1, dp(300), 0));
         content.addView(stylePicker(), lp(-1, -2, 12));
@@ -99,6 +102,8 @@ public class SettingsActivity extends Activity {
             return WindowInsets.CONSUMED;
         });
         setContentView(sv);
+        prefs.registerOnSharedPreferenceChangeListener(prefListener);
+        syncRoot();
         optionsBox.setAlpha(on("enabled") ? 1f : 0.55f);
         sv.postDelayed(this::playDemo, 450);
     }
@@ -555,32 +560,195 @@ public class SettingsActivity extends Activity {
     }
 
     private void saveLog() {
-        java.io.File f = new java.io.File(getFilesDir(), Bridge.LOG_FILE);
-        if (!f.exists()) {
-            Toast.makeText(this, "The log is empty. Turn on Debug log, open the panel a few times, then save.", Toast.LENGTH_LONG).show();
-            return;
-        }
-        try {
-            String sysui = "?";
+        Toast.makeText(this, "Collecting the log...", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            String text = buildLog();
+            String result;
             try {
-                sysui = getPackageManager().getPackageInfo("com.android.systemui", 0).versionName;
-            } catch (Exception ignored) {
+                result = writeDownloads(text);
+            } catch (Exception e) {
+                result = null;
+                final String err = String.valueOf(e);
+                runOnUiThread(() -> {
+                    Toast.makeText(this, "Could not save to Downloads (" + err + "), sharing instead", Toast.LENGTH_LONG).show();
+                    share(text);
+                });
             }
-            String head = "Calm Quick Panel " + getPackageManager().getPackageInfo(getPackageName(), 0).versionName
-                    + ", System UI " + sysui + ", Android " + Build.VERSION.RELEASE + ", " + Build.MODEL + "\n\n";
-            ContentValues v = new ContentValues();
-            v.put(MediaStore.MediaColumns.DISPLAY_NAME, "CalmQuickPanel-debug.txt");
-            v.put(MediaStore.MediaColumns.MIME_TYPE, "text/plain");
-            v.put(MediaStore.MediaColumns.RELATIVE_PATH, "Download/");
-            Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
-            try (java.io.OutputStream out = getContentResolver().openOutputStream(uri)) {
-                out.write(head.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-                out.write(java.nio.file.Files.readAllBytes(f.toPath()));
+            if (result != null) {
+                final String r = result;
+                runOnUiThread(() -> Toast.makeText(this, "Saved " + r, Toast.LENGTH_LONG).show());
             }
-            Toast.makeText(this, "Saved to Downloads", Toast.LENGTH_SHORT).show();
-        } catch (Exception e) {
-            Toast.makeText(this, "Could not save: " + e, Toast.LENGTH_LONG).show();
+        }, "SaveLog").start();
+    }
+
+    private String buildLog() {
+        StringBuilder sb = new StringBuilder();
+        String sysui = "?", me = "?";
+        try {
+            sysui = getPackageManager().getPackageInfo("com.android.systemui", 0).versionName;
+            me = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception ignored) {
         }
+        sb.append("Calm Quick Panel ").append(me).append(", System UI ").append(sysui).append(", Android ")
+                .append(Build.VERSION.RELEASE).append(", ").append(Build.MODEL).append('\n');
+        sb.append("Settings: ").append(Bridge.read(prefs)).append("\n\n==== STATUS ====\n");
+        for (String l : statusLines()) sb.append(l).append('\n');
+        java.util.Map<String, ?> st = getSharedPreferences("status", Context.MODE_PRIVATE).getAll();
+        sb.append("raw: ").append(st).append('\n');
+        sb.append("\n==== APP LOG (from System UI via provider) ====\n");
+        java.io.File f = new java.io.File(getFilesDir(), Bridge.LOG_FILE);
+        try {
+            sb.append(f.exists() ? new String(java.nio.file.Files.readAllBytes(f.toPath()), java.nio.charset.StandardCharsets.UTF_8) : "(empty)\n");
+        } catch (Exception e) {
+            sb.append("(could not read: ").append(e).append(")\n");
+        }
+        sb.append("\n==== LOGCAT (root) ====\n");
+        Root.Result r = Root.logcat();
+        sb.append(r.ok() || !r.out.isEmpty() ? r.out : "(root not available: " + r.out + ")\n");
+        if (!r.ok()) sb.append("(exit ").append(r.code).append(")\n");
+        return sb.toString();
+    }
+
+    private String writeDownloads(String text) throws Exception {
+        String name = "CalmQuickPanel-debug-" + new java.text.SimpleDateFormat("HHmmss", java.util.Locale.US).format(new java.util.Date()) + ".txt";
+        ContentValues v = new ContentValues();
+        v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+        v.put(MediaStore.MediaColumns.MIME_TYPE, "text/plain");
+        v.put(MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS);
+        v.put(MediaStore.MediaColumns.IS_PENDING, 1);
+        Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+        if (uri == null) throw new java.io.IOException("MediaStore refused the file");
+        try (java.io.OutputStream out = getContentResolver().openOutputStream(uri)) {
+            if (out == null) throw new java.io.IOException("no output stream");
+            out.write(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        }
+        ContentValues done = new ContentValues();
+        done.put(MediaStore.MediaColumns.IS_PENDING, 0);
+        getContentResolver().update(uri, done, null, null);
+        return "Download/" + name + " (" + text.length() / 1024 + " KB)";
+    }
+
+    private void share(String text) {
+        android.content.Intent i = new android.content.Intent(android.content.Intent.ACTION_SEND);
+        i.setType("text/plain");
+        i.putExtra(android.content.Intent.EXTRA_SUBJECT, "Calm Quick Panel debug log");
+        i.putExtra(android.content.Intent.EXTRA_TEXT, text.length() > 200_000 ? text.substring(text.length() - 200_000) : text);
+        startActivity(android.content.Intent.createChooser(i, "Share debug log"));
+    }
+
+    // ---- status --------------------------------------------------------------------------------
+
+    private TextView statusText;
+    private volatile String rootState = "checking root...";
+    private String logcatStatus = "";
+    private final android.os.Handler ui = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable statusTick = new Runnable() {
+        @Override
+        public void run() {
+            refreshStatus();
+            ui.postDelayed(this, 3000);
+        }
+    };
+
+    private final Runnable syncLater = this::syncRoot;
+    private final SharedPreferences.OnSharedPreferenceChangeListener prefListener = (sp, key) -> {
+        ui.removeCallbacks(syncLater);
+        ui.postDelayed(syncLater, 300);
+    };
+
+    private void syncRoot() {
+        new Thread(() -> {
+            Root.Result r = Root.syncGlobal(prefs);
+            rootState = r.ok() && r.out.contains("synced") ? "root copy of settings: up to date"
+                    : "root copy of settings: failed (" + r.out.trim() + ")";
+            ui.post(this::refreshStatus);
+        }, "RootSync").start();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        ui.post(statusTick);
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        ui.removeCallbacks(statusTick);
+    }
+
+    @Override
+    protected void onDestroy() {
+        prefs.unregisterOnSharedPreferenceChangeListener(prefListener);
+        super.onDestroy();
+    }
+
+    private View statusCard() {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setPadding(dp(20), dp(18), dp(20), dp(18));
+        c.setBackground(M3.rounded(col.surfaceContainerHigh, dp(28)));
+        statusText = M3.text(this, "", 14, 400, col.onSurface);
+        statusText.setLineSpacing(0, 1.3f);
+        c.addView(statusText);
+        TextView refresh = M3.text(this, "Check via root logcat", 15, 700, col.primary);
+        refresh.setPadding(0, dp(12), 0, 0);
+        refresh.setClickable(true);
+        refresh.setOnClickListener(v -> {
+            M3.tick(v);
+            logcatStatus = "reading logcat...";
+            refreshStatus();
+            new Thread(() -> {
+                Root.Result r = Root.logcat();
+                String last = null;
+                for (String l : r.out.split("\n")) if (l.contains("STATUS")) last = l;
+                logcatStatus = last != null ? "logcat: " + last.substring(last.indexOf("STATUS"))
+                        : r.ok() || r.code == 1 ? "logcat: no status from System UI (is the module enabled for System UI in Vector, and System UI restarted?)"
+                        : "logcat: root not available (" + r.out.trim() + ")";
+                ui.post(this::refreshStatus);
+            }).start();
+        });
+        c.addView(refresh);
+        return c;
+    }
+
+    private java.util.List<String> statusLines() {
+        java.util.List<String> out = new ArrayList<>();
+        SharedPreferences st = getSharedPreferences("status", Context.MODE_PRIVATE);
+        long got = st.getLong("_receivedAt", 0);
+        if (got == 0) {
+            out.add("System UI: no word yet through the app. If this stays, System UI can't reach the app; "
+                    + "settings then go through the root copy below.");
+        } else {
+            long age = (System.currentTimeMillis() - got) / 1000;
+            out.add("System UI hook: loaded " + time(st.getString("loadedAt", "0")) + ", " + st.getString("hooks", "?")
+                    + " hooks, last heard " + (age < 120 ? age + " s ago" : time(String.valueOf(got))));
+            out.add("Settings seen by System UI: " + st.getString("source", "?") + ", style " + st.getString("style", "?"));
+            String err = st.getString("error", "");
+            if (!err.isEmpty() && !"app".equals(st.getString("source", ""))) out.add("Provider error: " + err);
+            out.add("Shade window: " + st.getString("shadeWindows", "0") + " found, opened " + st.getString("opens", "0")
+                    + " times (last " + time(st.getString("lastOpenAt", "0")) + "), expansion hook " + st.getString("expansionHook", "?"));
+            out.add("Style played " + st.getString("plays", "0") + " times (last " + time(st.getString("lastPlayAt", "0"))
+                    + ") on " + st.getString("lastRows", "0") + " rows: " + st.getString("rowNames", ""));
+        }
+        out.add(rootState);
+        if (!logcatStatus.isEmpty()) out.add(logcatStatus);
+        return out;
+    }
+
+    private static String time(String ms) {
+        try {
+            long t = Long.parseLong(ms);
+            if (t <= 0) return "never";
+            return new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(new java.util.Date(t));
+        } catch (Exception e) {
+            return "?";
+        }
+    }
+
+    private void refreshStatus() {
+        if (statusText == null) return;
+        statusText.setText(String.join("\n", statusLines()));
     }
 
     private LinearLayout.LayoutParams lp(int w, int h, int topDp) {

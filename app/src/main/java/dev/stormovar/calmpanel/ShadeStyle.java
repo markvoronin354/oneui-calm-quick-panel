@@ -38,7 +38,10 @@ final class ShadeStyle {
                     for (Object a : p.args) {
                         if (a instanceof Float) {
                             float f = (Float) a;
-                            if (lastFraction <= 0f && f > 0f) kickAt = SystemClock.uptimeMillis();
+                            if (lastFraction <= 0f && f > 0f) {
+                                kickAt = SystemClock.uptimeMillis();
+                                kicks++;
+                            }
                             lastFraction = f;
                             return;
                         }
@@ -46,12 +49,43 @@ final class ShadeStyle {
                 }
             }).size();
             de.robv.android.xposed.XposedBridge.log(MainHook.TAG + "style: expansion hook " + c.getSimpleName() + "." + t[1] + " x" + n);
-            if (n > 0) return;
+            if (n > 0) {
+                expansionHook = c.getSimpleName() + "." + t[1];
+                return;
+            }
         }
+    }
+
+    // ---- status for the app ----
+    private static final java.util.LinkedHashSet<String> WINDOWS = new java.util.LinkedHashSet<>();
+    private static volatile int shadeWindows, opens, kicks, plays, lastRows;
+    private static volatile long lastOpenAt, lastPlayAt;
+    private static volatile String expansionHook = "none", lastRowNames = "";
+
+    static void noteWindow(String title) {
+        synchronized (WINDOWS) {
+            if (WINDOWS.size() < 25) WINDOWS.add(title);
+        }
+    }
+
+    static void putStatus(android.os.Bundle st) {
+        synchronized (WINDOWS) {
+            st.putString("windows", String.join(",", WINDOWS));
+        }
+        st.putString("shadeWindows", String.valueOf(shadeWindows));
+        st.putString("opens", String.valueOf(opens));
+        st.putString("kicks", String.valueOf(kicks));
+        st.putString("plays", String.valueOf(plays));
+        st.putString("lastOpenAt", String.valueOf(lastOpenAt));
+        st.putString("lastPlayAt", String.valueOf(lastPlayAt));
+        st.putString("lastRows", String.valueOf(lastRows));
+        st.putString("rowNames", lastRowNames);
+        st.putString("expansionHook", expansionHook);
     }
 
     static void watch(final View root, String title) {
         if (title == null || !title.toLowerCase(Locale.US).contains("notificationshade")) return;
+        shadeWindows++;
         new ShadeStyle(root).attach();
     }
 
@@ -86,6 +120,11 @@ final class ShadeStyle {
         long kick = kickAt;
         boolean kicked = kick != handledKick && SystemClock.uptimeMillis() - kick < 300;
         handledKick = kick;
+        if (shown && !wasShown) {
+            opens++;
+            lastOpenAt = System.currentTimeMillis();
+            if (ShadeSettle.debug) Bridge.log("style: shade window shown (style " + StyleAnim.NAMES[style] + ")");
+        }
         if (style != StyleAnim.NONE && shown && (!wasShown || (kicked && startedAt < 0))) start();
         if (!shown && wasShown) stop();
         wasShown = shown;
@@ -101,7 +140,11 @@ final class ShadeStyle {
     private void start() {
         List<View> found = new ArrayList<>();
         collect(root, found, root.getWidth(), root.getHeight());
-        if (found.isEmpty()) return;
+        if (found.isEmpty()) {
+            lastRows = 0;
+            if (ShadeSettle.debug) Bridge.log("style: no rows found in the shade");
+            return;
+        }
         final int[] loc = new int[2];
         final java.util.IdentityHashMap<View, Integer> ys = new java.util.IdentityHashMap<>();
         for (View v : found) {
@@ -111,6 +154,15 @@ final class ShadeStyle {
         found.sort((a, b) -> Integer.compare(ys.get(a), ys.get(b)));
         if (found.size() > 40) found = new ArrayList<>(found.subList(0, 40));
         rows = found;
+        plays++;
+        lastPlayAt = System.currentTimeMillis();
+        lastRows = found.size();
+        StringBuilder names = new StringBuilder();
+        for (int i = 0; i < Math.min(8, found.size()); i++) {
+            if (i > 0) names.append(',');
+            names.append(found.get(i).getClass().getSimpleName());
+        }
+        lastRowNames = names.toString();
         playingStyle = style;
         playingSpeed = speed;
         startedAt = SystemClock.uptimeMillis();

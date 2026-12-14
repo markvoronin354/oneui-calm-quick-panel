@@ -56,8 +56,11 @@ final class ShadeSettle {
 
     // ---- settings ------------------------------------------------------------------------------
 
+    static volatile long loadedAt = System.currentTimeMillis();
+
     private static void startConfigRefresher() {
         Thread t = new Thread(() -> {
+            int n = 0;
             while (true) {
                 try {
                     if (Bridge.context != null) {
@@ -71,6 +74,7 @@ final class ShadeSettle {
                             ShadeStyle.style = Math.max(0, Math.min(StyleAnim.NAMES.length - 1, c.getInt("style", 0)));
                             ShadeStyle.speed = StyleAnim.clampSpeed(c.getInt("speed", 1));
                         }
+                        if (n++ % 2 == 0) sendStatus();
                     }
                     Thread.sleep(4000);
                 } catch (Throwable ignored) {
@@ -80,6 +84,19 @@ final class ShadeSettle {
         }, "CalmShadeConfig");
         t.setDaemon(true);
         t.start();
+    }
+
+    private static void sendStatus() {
+        android.os.Bundle st = new android.os.Bundle();
+        st.putString("loadedAt", String.valueOf(loadedAt));
+        st.putString("sentAt", String.valueOf(System.currentTimeMillis()));
+        st.putString("hooks", String.valueOf(hooked));
+        st.putString("source", Bridge.source);
+        st.putString("error", Bridge.lastError);
+        st.putString("style", StyleAnim.NAMES[ShadeStyle.style]);
+        st.putString("calm", springs + "/" + curves + "/" + stretch);
+        ShadeStyle.putStatus(st);
+        Bridge.status(st);
     }
 
     private static void log(String s) {

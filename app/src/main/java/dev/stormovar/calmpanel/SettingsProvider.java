@@ -3,6 +3,7 @@ package dev.stormovar.calmpanel;
 import android.content.ContentProvider;
 import android.content.ContentValues;
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
@@ -20,6 +21,13 @@ public class SettingsProvider extends ContentProvider {
         Context c = getContext();
         if (c == null) return null;
         if ("get".equals(method)) return Bridge.read(c.getSharedPreferences(Bridge.PREFS, Context.MODE_PRIVATE));
+        if ("status".equals(method) && extras != null) {
+            SharedPreferences st = c.getSharedPreferences("status", Context.MODE_PRIVATE);
+            SharedPreferences.Editor e = st.edit().clear();
+            for (String k : extras.keySet()) e.putString(k, String.valueOf(extras.get(k)));
+            e.putLong("_receivedAt", System.currentTimeMillis()).apply();
+            return null;
+        }
         if ("log".equals(method) && arg != null && arg.length() < 20_000) {
             try {
                 java.io.File f = new java.io.File(c.getFilesDir(), Bridge.LOG_FILE);

@@ -49,6 +49,12 @@ public class MainHook implements IXposedHookLoadPackage {
                         Object lp = param.args[1];
                         String title = lp instanceof android.view.WindowManager.LayoutParams
                                 ? String.valueOf(((android.view.WindowManager.LayoutParams) lp).getTitle()) : "";
+                        View v0 = (View) param.args[0];
+                        if (Bridge.context == null) {
+                            android.content.Context ac = v0.getContext().getApplicationContext();
+                            Bridge.context = ac != null ? ac : v0.getContext();
+                        }
+                        ShadeStyle.noteWindow(title);
                         ShadeSettle.watchWindow((View) param.args[0], title);
                         ShadeStyle.watch((View) param.args[0], title);
                     } catch (Throwable t) {
