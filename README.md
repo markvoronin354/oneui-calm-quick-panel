@@ -23,3 +23,10 @@ Each part has its own switch in the app.
 
 Turn on "Debug log", open the panel a few times, then "Save debug log to Downloads". The log names
 each spring and curve that was changed, with its caller, and the view offsets in the shade while it opens.
+
+## Pull-down styles (v0.2.0)
+
+Pick how the panel's rows appear when you pull it down: One UI (unchanged), Cascade, Fade & scale,
+3D unfold, Drop in or Weave, at Quick / Normal / Relaxed speed. The app shows a live preview.
+Rows (header, tile rows, brightness, buttons, notification cards) are animated with
+`View.setAnimationMatrix` and `setTransitionAlpha`, on top of System UI's own motion, top to bottom.

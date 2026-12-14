@@ -32,7 +32,13 @@ public class MainHook implements IXposedHookLoadPackage {
             XposedBridge.log(TAG + "hooks failed: " + t);
         }
 
-        // Debug only: per-frame view offsets in the shade window while it opens.
+        try {
+            ShadeStyle.hookExpansion(lpparam.classLoader);
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + "expansion hook failed: " + t);
+        }
+
+        // Shade window: pull-down styles, and (debug) per-frame view offsets while it opens.
         try {
             Class<?> wmg = XposedHelpers.findClass("android.view.WindowManagerGlobal", lpparam.classLoader);
             XposedBridge.hookAllMethods(wmg, "addView", new XC_MethodHook() {
@@ -44,6 +50,7 @@ public class MainHook implements IXposedHookLoadPackage {
                         String title = lp instanceof android.view.WindowManager.LayoutParams
                                 ? String.valueOf(((android.view.WindowManager.LayoutParams) lp).getTitle()) : "";
                         ShadeSettle.watchWindow((View) param.args[0], title);
+                        ShadeStyle.watch((View) param.args[0], title);
                     } catch (Throwable t) {
                         XposedBridge.log(TAG + "addView hook: " + t);
                     }

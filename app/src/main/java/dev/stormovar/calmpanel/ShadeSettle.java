@@ -67,6 +67,10 @@ final class ShadeSettle {
                         curves = on && Bridge.on(c, "curves");
                         stretch = on && Bridge.on(c, "stretch");
                         debug = Bridge.on(c, "debug");
+                        if (c != null) {
+                            ShadeStyle.style = Math.max(0, Math.min(StyleAnim.NAMES.length - 1, c.getInt("style", 0)));
+                            ShadeStyle.speed = StyleAnim.clampSpeed(c.getInt("speed", 1));
+                        }
                     }
                     Thread.sleep(4000);
                 } catch (Throwable ignored) {

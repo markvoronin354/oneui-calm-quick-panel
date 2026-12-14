@@ -58,6 +58,11 @@ public class SettingsActivity extends Activity {
         content.addView(demo(), lp(-1, dp(260), 24));
         content.addView(masterCard(), lp(-1, -2, 12));
 
+        content.addView(sectionLabel("Pull-down style"));
+        content.addView(stylePreview(), lp(-1, dp(300), 0));
+        content.addView(stylePicker(), lp(-1, -2, 12));
+        content.addView(speedPicker(), lp(-1, -2, 12));
+
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         optionsBox = box;
@@ -76,7 +81,8 @@ public class SettingsActivity extends Activity {
         dbg.add(actionRow("Clear debug log", "Start fresh before the next test", this::clearLog));
         box.addView(group(dbg));
 
-        TextView foot = M3.text(this, "Changes reach System UI within a few seconds. No restart needed.", 13, 400, col.onSurfaceVariant);
+        TextView foot = M3.text(this, "Changes reach System UI within a few seconds. No restart needed. "
+                + "The pull-down style plays each time the panel starts opening.", 13, 400, col.onSurfaceVariant);
         foot.setGravity(Gravity.CENTER);
         foot.setLineSpacing(0, 1.25f);
         box.addView(foot, lp(-1, -2, 28));
@@ -138,7 +144,7 @@ public class SettingsActivity extends Activity {
         title.setLineSpacing(0, 0.92f);
         title.setPadding(0, dp(18), 0, 0);
         h.addView(title);
-        TextView sub = M3.text(this, "The quick panel and notifications settle into place without the overshoot jiggle.",
+        TextView sub = M3.text(this, "The quick panel settles into place without the overshoot jiggle, and opens with the pull-down style you pick.",
                 17, 400, col.onSurfaceVariant);
         sub.setLineSpacing(0, 1.2f);
         sub.setPadding(0, dp(12), dp(24), 0);
@@ -220,6 +226,208 @@ public class SettingsActivity extends Activity {
             });
             a.start();
         }
+    }
+
+    // ---- pull-down styles -------------------------------------------------------------------------
+
+    private final List<View> styleRows = new ArrayList<>();
+    private final List<Runnable> styleRefreshers = new ArrayList<>();
+    private ValueAnimator stylePlayer;
+
+    private int prefInt(String k, int def) {
+        return prefs.getInt(k, def);
+    }
+
+    /** A mock shade (header, tiles, brightness, notifications) that plays the selected style. Tap to replay. */
+    private View stylePreview() {
+        FrameLayout frame = new FrameLayout(this);
+        frame.setBackground(M3.rounded(col.surfaceContainer, dp(32)));
+        frame.setClipToOutline(true);
+        LinearLayout p = new LinearLayout(this);
+        p.setOrientation(LinearLayout.VERTICAL);
+        p.setPadding(dp(18), dp(18), dp(18), dp(18));
+        p.setClipChildren(false);
+        int accent = col.primary;
+        // header: clock + date
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.addView(M3.text(this, "9:42", 22, 700, col.onSurface));
+        TextView date = M3.text(this, "  Mon, Dec 14", 13, 500, col.onSurfaceVariant);
+        header.addView(date);
+        p.addView(header);
+        styleRows.add(header);
+        for (int r = 0; r < 2; r++) {
+            LinearLayout tiles = new LinearLayout(this);
+            for (int i = 0; i < 5; i++) {
+                View dot = new View(this);
+                boolean lit = r == 0 ? i < 3 : i == 1;
+                dot.setBackground(M3.rounded(lit ? accent : col.surfaceContainerHighest, dp(16)));
+                LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(0, dp(30), 1f);
+                if (i > 0) l.leftMargin = dp(8);
+                tiles.addView(dot, l);
+            }
+            p.addView(tiles, lp(-1, -2, r == 0 ? 14 : 8));
+            styleRows.add(tiles);
+        }
+        FrameLayout slider = new FrameLayout(this);
+        slider.setBackground(M3.rounded(col.surfaceContainerHighest, dp(14)));
+        View fill = new View(this);
+        fill.setBackground(M3.rounded(M3.alpha(accent, 0.85f), dp(14)));
+        slider.addView(fill, new FrameLayout.LayoutParams(dp(150), -1));
+        p.addView(slider, lp(-1, dp(26), 12));
+        styleRows.add(slider);
+        for (int i = 0; i < 3; i++) {
+            LinearLayout n = new LinearLayout(this);
+            n.setGravity(Gravity.CENTER_VERTICAL);
+            n.setPadding(dp(12), 0, dp(12), 0);
+            n.setBackground(M3.rounded(col.surfaceContainerHigh, dp(16)));
+            View icon = new View(this);
+            icon.setBackground(M3.rounded(M3.alpha(accent, 0.6f), dp(8)));
+            n.addView(icon, new LinearLayout.LayoutParams(dp(16), dp(16)));
+            View line = new View(this);
+            line.setBackground(M3.rounded(M3.alpha(col.onSurface, 0.16f), dp(4)));
+            LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(0, dp(8), 1f);
+            ll.leftMargin = dp(10);
+            ll.rightMargin = dp(40 + 20 * i);
+            n.addView(line, ll);
+            p.addView(n, lp(-1, dp(40), 8));
+            styleRows.add(n);
+        }
+        frame.addView(p, new FrameLayout.LayoutParams(-1, -1));
+        TextView hint = M3.text(this, "Tap to replay", 12, 600, col.onSurfaceVariant);
+        hint.setPadding(dp(10), dp(4), dp(10), dp(4));
+        hint.setBackground(M3.rounded(col.surfaceContainerHighest, dp(12)));
+        FrameLayout.LayoutParams hl = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
+        hl.topMargin = dp(18);
+        hl.rightMargin = dp(18);
+        frame.addView(hint, hl);
+        frame.setClickable(true);
+        frame.setContentDescription("Pull-down style preview, tap to replay");
+        frame.setOnClickListener(v -> {
+            M3.tick(v);
+            playStyle();
+        });
+        frame.postDelayed(this::playStyle, 900);
+        return frame;
+    }
+
+    private void playStyle() {
+        if (stylePlayer != null) stylePlayer.cancel();
+        int style = prefInt("style", StyleAnim.NONE), speed = prefInt("speed", 1);
+        if (style == StyleAnim.NONE) {
+            // One UI: just a plain slide of the whole mock, so the card still reacts.
+            for (View v : styleRows) StyleAnim.reset(v);
+            View panel = (View) styleRows.get(0).getParent();
+            panel.setTranslationY(-dp(40));
+            panel.setAlpha(0f);
+            panel.animate().translationY(0).alpha(1f).setDuration(320).setInterpolator(new DecelerateInterpolator(2f)).start();
+            return;
+        }
+        long total = StyleAnim.total(style, speed, styleRows.size());
+        for (int i = 0; i < styleRows.size(); i++) StyleAnim.apply(styleRows.get(i), style, i, 0f);
+        stylePlayer = ValueAnimator.ofFloat(0f, 1f);
+        stylePlayer.setDuration(total);
+        stylePlayer.setInterpolator(null);
+        stylePlayer.addUpdateListener(a -> {
+            long t = a.getCurrentPlayTime();
+            for (int i = 0; i < styleRows.size(); i++) {
+                StyleAnim.apply(styleRows.get(i), style, i, a.getAnimatedFraction() >= 1f ? 1f : StyleAnim.progress(style, speed, i, t));
+            }
+        });
+        stylePlayer.start();
+    }
+
+    /** Two-column grid of style cards. */
+    private View stylePicker() {
+        LinearLayout g = new LinearLayout(this);
+        g.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout line = null;
+        for (int i = 0; i < StyleAnim.NAMES.length; i++) {
+            if (i % 2 == 0) {
+                line = new LinearLayout(this);
+                g.addView(line, lp(-1, -2, i == 0 ? 0 : 8));
+            }
+            View card = styleCard(i);
+            LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(0, -1, 1f);
+            if (i % 2 == 1) l.leftMargin = dp(8);
+            line.addView(card, l);
+        }
+        return g;
+    }
+
+    private View styleCard(int idx) {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setPadding(dp(18), dp(16), dp(16), dp(18));
+        GradientDrawable bg = M3.rounded(col.surfaceContainerHigh, dp(24));
+        c.setBackground(bg);
+        TextView name = M3.text(this, StyleAnim.NAMES[idx], 17, 700, col.onSurface);
+        TextView hint = M3.text(this, StyleAnim.HINTS[idx], 13, 400, col.onSurfaceVariant);
+        hint.setPadding(0, dp(4), 0, 0);
+        hint.setLineSpacing(0, 1.15f);
+        c.addView(name);
+        c.addView(hint);
+        Runnable paint = () -> {
+            boolean sel = prefInt("style", StyleAnim.NONE) == idx;
+            bg.setColor(sel ? col.primaryContainer : col.surfaceContainerHigh);
+            bg.setCornerRadius(dp(sel ? 32 : 20));
+            name.setTextColor(sel ? col.onPrimaryContainer : col.onSurface);
+            hint.setTextColor(sel ? M3.alpha(col.onPrimaryContainer, 0.8f) : col.onSurfaceVariant);
+            c.setSelected(sel);
+            c.setStateDescription(sel ? "Selected" : "Not selected");
+        };
+        styleRefreshers.add(paint);
+        paint.run();
+        c.setContentDescription(StyleAnim.NAMES[idx] + ", " + StyleAnim.HINTS[idx]);
+        c.setClickable(true);
+        c.setOnClickListener(v -> {
+            M3.tick(v);
+            prefs.edit().putInt("style", idx).apply();
+            for (Runnable r : styleRefreshers) r.run();
+            playStyle();
+        });
+        return c;
+    }
+
+    /** Quick / Normal / Relaxed, connected button group. */
+    private View speedPicker() {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        TextView label = M3.text(this, "Speed", 15, 600, col.onSurfaceVariant);
+        label.setPadding(dp(8), 0, dp(16), 0);
+        row.addView(label);
+        LinearLayout seg = new LinearLayout(this);
+        List<Runnable> paints = new ArrayList<>();
+        for (int i = 0; i < StyleAnim.SPEEDS.length; i++) {
+            final int idx = i;
+            TextView b = M3.text(this, StyleAnim.SPEEDS[i], 15, 600, col.onSurface);
+            b.setGravity(Gravity.CENTER);
+            GradientDrawable bg = new GradientDrawable();
+            b.setBackground(bg);
+            Runnable paint = () -> {
+                boolean sel = prefInt("speed", 1) == idx;
+                bg.setColor(sel ? col.primary : col.surfaceContainerHigh);
+                float big = dp(24), small = dp(8);
+                float l = idx == 0 || sel ? big : small, r = idx == StyleAnim.SPEEDS.length - 1 || sel ? big : small;
+                bg.setCornerRadii(new float[]{l, l, r, r, r, r, l, l});
+                b.setTextColor(sel ? col.onPrimary : col.onSurface);
+                b.setStateDescription(sel ? "Selected" : "Not selected");
+            };
+            paints.add(paint);
+            paint.run();
+            b.setClickable(true);
+            b.setOnClickListener(v -> {
+                M3.tick(v);
+                prefs.edit().putInt("speed", idx).apply();
+                for (Runnable r : paints) r.run();
+                playStyle();
+            });
+            LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(0, dp(48), 1f);
+            if (i > 0) l.leftMargin = dp(3);
+            seg.addView(b, l);
+        }
+        row.addView(seg, new LinearLayout.LayoutParams(0, -2, 1f));
+        return row;
     }
 
     private TextView sectionLabel(String s) {

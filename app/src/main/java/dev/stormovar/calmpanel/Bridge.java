@@ -26,6 +26,8 @@ final class Bridge {
     static Bundle read(SharedPreferences p) {
         Bundle b = new Bundle();
         for (String k : KEYS) b.putBoolean(k, p.getBoolean(k, def(k)));
+        b.putInt("style", p.getInt("style", StyleAnim.NONE));
+        b.putInt("speed", p.getInt("speed", 1));
         return b;
     }
 
