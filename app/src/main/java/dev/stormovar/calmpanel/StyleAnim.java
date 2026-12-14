@@ -61,7 +61,7 @@ final class StyleAnim {
             reset(v);
             return;
         }
-        float w = v.getWidth(), h = v.getHeight();
+        float w = v.getWidth(), h = visualHeight(v);
         float d = v.getResources().getDisplayMetrics().density;
         float q = 1f - p;
         Matrix m = new Matrix();
@@ -102,6 +102,39 @@ final class StyleAnim {
         }
         v.setAnimationMatrix(m);
         v.setTransitionAlpha(a);
+    }
+
+    private static final java.util.Map<Class<?>, java.lang.reflect.Method> ACTUAL = new java.util.HashMap<>();
+
+    /**
+     * Notification rows (ExpandableView) are laid out at their largest size and clipped to
+     * getActualHeight(); use that, so a short card doesn't fly in from far away.
+     */
+    static float visualHeight(View v) {
+        Class<?> c = v.getClass();
+        java.lang.reflect.Method m;
+        synchronized (ACTUAL) {
+            if (!ACTUAL.containsKey(c)) {
+                java.lang.reflect.Method found = null;
+                for (Class<?> k = c; k != null && k != View.class && found == null; k = k.getSuperclass()) {
+                    try {
+                        found = k.getDeclaredMethod("getActualHeight");
+                        found.setAccessible(true);
+                    } catch (Throwable ignored) {
+                    }
+                }
+                ACTUAL.put(c, found);
+            }
+            m = ACTUAL.get(c);
+        }
+        if (m != null) {
+            try {
+                int a = (Integer) m.invoke(v);
+                if (a > 0) return a;
+            } catch (Throwable ignored) {
+            }
+        }
+        return v.getHeight();
     }
 
     static void reset(View v) {

@@ -13,7 +13,7 @@ public class MainHook implements IXposedHookLoadPackage {
 
     static final String TAG = "CalmPanel: ";
     /** Hook code version, shown in the app's status card to spot a System UI still running older code. */
-    static final String VERSION = "0.2.2";
+    static final String VERSION = "0.2.3";
 
     @Override
     public void handleLoadPackage(final XC_LoadPackage.LoadPackageParam lpparam) {
