@@ -703,12 +703,31 @@ public class SettingsActivity extends Activity {
                 String last = null;
                 for (String l : r.out.split("\n")) if (l.contains("STATUS")) last = l;
                 logcatStatus = last != null ? "logcat: " + last.substring(last.indexOf("STATUS"))
-                        : r.ok() || r.code == 1 ? "logcat: no status from System UI (is the module enabled for System UI in Vector, and System UI restarted?)"
+                        : r.ok() || r.code == 1 ? "logcat: no status from System UI yet. Restart System UI (button below) so it loads this version; also check the module is ticked for System UI in Vector"
                         : "logcat: root not available (" + r.out.trim() + ")";
                 ui.post(this::refreshStatus);
             }).start();
         });
         c.addView(refresh);
+        TextView restart = M3.text(this, "Restart System UI", 15, 700, col.onPrimary);
+        restart.setGravity(Gravity.CENTER);
+        restart.setBackground(M3.rounded(col.primary, dp(24)));
+        restart.setClickable(true);
+        restart.setOnClickListener(v -> {
+            M3.confirm(v);
+            Toast.makeText(this, "Restarting System UI...", Toast.LENGTH_SHORT).show();
+            new Thread(() -> {
+                Root.Result r = Root.run("killall com.android.systemui || pkill -f com.android.systemui", 15000);
+                if (!r.ok()) ui.post(() -> Toast.makeText(this, "Could not restart System UI: " + r.out.trim(), Toast.LENGTH_LONG).show());
+            }).start();
+        });
+        LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(-1, dp(52));
+        rl.topMargin = dp(14);
+        c.addView(restart, rl);
+        TextView note = M3.text(this, "After installing a new version, restart System UI once so it loads the new code. "
+                + "Setting changes don't need a restart.", 12, 400, col.onSurfaceVariant);
+        note.setPadding(0, dp(10), 0, 0);
+        c.addView(note);
         return c;
     }
 
@@ -717,11 +736,18 @@ public class SettingsActivity extends Activity {
         SharedPreferences st = getSharedPreferences("status", Context.MODE_PRIVATE);
         long got = st.getLong("_receivedAt", 0);
         if (got == 0) {
-            out.add("System UI: no word yet through the app. If this stays, System UI can't reach the app; "
-                    + "settings then go through the root copy below.");
+            out.add("System UI: no word from the hook yet. Tap Restart System UI so it loads this version, "
+                    + "then open the panel a couple of times.");
         } else {
             long age = (System.currentTimeMillis() - got) / 1000;
-            out.add("System UI hook: loaded " + time(st.getString("loadedAt", "0")) + ", " + st.getString("hooks", "?")
+            String hv = st.getString("version", "older");
+            String mine = "?";
+            try {
+                mine = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            } catch (Exception ignored) {
+            }
+            if (!hv.equals(mine)) out.add("System UI is running hook " + hv + ", app is " + mine + ": restart System UI");
+            out.add("System UI hook " + hv + ": loaded " + time(st.getString("loadedAt", "0")) + ", " + st.getString("hooks", "?")
                     + " hooks, last heard " + (age < 120 ? age + " s ago" : time(String.valueOf(got))));
             out.add("Settings seen by System UI: " + st.getString("source", "?") + ", style " + st.getString("style", "?"));
             String err = st.getString("error", "");

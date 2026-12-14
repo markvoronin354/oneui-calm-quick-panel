@@ -88,6 +88,7 @@ final class ShadeSettle {
 
     private static void sendStatus() {
         android.os.Bundle st = new android.os.Bundle();
+        st.putString("version", MainHook.VERSION);
         st.putString("loadedAt", String.valueOf(loadedAt));
         st.putString("sentAt", String.valueOf(System.currentTimeMillis()));
         st.putString("hooks", String.valueOf(hooked));
